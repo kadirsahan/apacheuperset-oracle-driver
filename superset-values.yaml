@@ -1,0 +1,108 @@
+# Custom values for Apache Superset with Oracle driver support
+
+# Init container to install Oracle driver
+init:
+  enabled: false
+
+# Alternative: If you need cx_Oracle with Oracle Instant Client, use this instead:
+# init:
+#   enabled: true
+#   initContainers:
+#     - name: install-oracle-client
+#       image: apache/superset:latest
+#       command:
+#         - /bin/sh
+#         - -c
+#         - |
+#           apt-get update
+#           apt-get install -y wget unzip libaio1
+#           wget https://download.oracle.com/otn_software/linux/instantclient/instantclient-basiclite-linuxx64.zip
+#           unzip instantclient-basiclite-linuxx64.zip -d /usr/local/
+#           sh -c "echo /usr/local/instantclient* > /etc/ld.so.conf.d/oracle-instantclient.conf"
+#           ldconfig
+#           pip install cx_Oracle
+#       volumeMounts:
+#         - name: superset-config
+#           mountPath: /app/pythonpath
+
+# Bootstrap script to run on application startup
+bootstrapScript: |
+  #!/bin/sh
+  set -e
+  # Install psycopg2 for PostgreSQL support
+  pip install --target=/app/.venv/lib/python3.10/site-packages psycopg2-binary
+
+  # Install python-oracledb
+  pip install --target=/app/.venv/lib/python3.10/site-packages oracledb
+
+  # Create cx_Oracle compatibility shim
+  echo '# Compatibility shim for python-oracledb' > /app/.venv/lib/python3.10/site-packages/cx_Oracle.py
+  echo 'from oracledb import *' >> /app/.venv/lib/python3.10/site-packages/cx_Oracle.py
+  echo 'import oracledb' >> /app/.venv/lib/python3.10/site-packages/cx_Oracle.py
+  echo 'version = "8.3.0"' >> /app/.venv/lib/python3.10/site-packages/cx_Oracle.py
+  echo '__version__ = version' >> /app/.venv/lib/python3.10/site-packages/cx_Oracle.py
+  echo '__future__ = oracledb.__future__ if hasattr(oracledb, "__future__") else type("obj", (object,), {"dml_ret_array_val": True})()' >> /app/.venv/lib/python3.10/site-packages/cx_Oracle.py
+
+  echo "Created cx_Oracle compatibility shim"
+  rm -rf /var/lib/apt/lists/*
+
+# Superset specific config
+configOverrides:
+  enable_oracle: |
+    # Oracle connection string format (using oracledb as cx_Oracle):
+    # oracle://user:password@hostname:port/?service_name=service_name
+    # Note: We're using python-oracledb masquerading as cx_Oracle for compatibility
+  secret: |
+    SECRET_KEY = 'EfYK8IZqOYeV1RzkuUuSquikqfUGYg4ZyM9+8oXnOTYpxeKU0IctMoeA'
+
+# Resource limits (adjust based on your needs)
+resources:
+  limits:
+    cpu: 2000m
+    memory: 4Gi
+  requests:
+    cpu: 500m
+    memory: 2Gi
+
+# Enable persistence for Superset metadata
+postgresql:
+  enabled: true
+  auth:
+    password: superset
+    database: superset
+  image:
+    registry: public.ecr.aws
+    repository: bitnami/postgresql
+    tag: 15.5.0
+  primary:
+    persistence:
+      enabled: true
+      storageClass: "managed-nfs-server"
+      size: 8Gi
+
+redis:
+  enabled: true
+  image:
+    registry: public.ecr.aws
+    repository: bitnami/redis
+    tag: 7.2.3
+  master:
+    persistence:
+      enabled: true
+      storageClass: "managed-nfs-server"
+      size: 8Gi
+
+# Service configuration
+service:
+  type: ClusterIP
+  port: 8088
+
+# Ingress configuration (optional, uncomment if needed)
+# ingress:
+#   enabled: true
+#   hosts:
+#     - superset.yourdomain.com
+#   tls:
+#     - secretName: superset-tls
+#       hosts:
+#         - superset.yourdomain.com

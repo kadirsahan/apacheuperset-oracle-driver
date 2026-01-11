@@ -1,0 +1,27 @@
+---
+# Service to expose external Oracle database
+apiVersion: v1
+kind: Service
+metadata:
+  name: oracle-xe-external
+  namespace: superset
+spec:
+  ports:
+  - protocol: TCP
+    port: 1521
+    targetPort: 1521
+  clusterIP: None
+
+---
+# Endpoints pointing to Docker bridge network where Oracle container is accessible
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: oracle-xe-external
+  namespace: superset
+subsets:
+- addresses:
+  - ip: 172.17.0.1  # Docker bridge IP - accessible from Kubernetes pods
+  ports:
+  - port: 1521
+    protocol: TCP
